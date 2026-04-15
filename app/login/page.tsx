@@ -3,13 +3,23 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 
-const AUTH_STORAGE_KEY = "sm_authed_v1";
+const AUTH_STORAGE_KEY = "sm_auth_role_v1";
 
 function fakeLoginApi(identifier: string, password: string) {
-  return new Promise<{ ok: boolean; message?: string }>((resolve) => {
+  return new Promise<
+    { ok: true; role: "user" | "admin" } | { ok: false; message?: string }
+  >((resolve) => {
     window.setTimeout(() => {
-      const ok = identifier === "AmnahZia" && password === "sleepy";
-      resolve(ok ? { ok: true } : { ok: false, message: "Invalid credentials." });
+      const trimmed = identifier.trim();
+      if (trimmed === "AmnahZia" && password === "sleepy") {
+        resolve({ ok: true, role: "user" });
+        return;
+      }
+      if (trimmed === "admin" && password === "admin") {
+        resolve({ ok: true, role: "admin" });
+        return;
+      }
+      resolve({ ok: false, message: "Invalid credentials." });
     }, 500);
   });
 }
@@ -35,8 +45,8 @@ export default function LoginPage() {
         setError(res.message ?? "Login failed.");
         return;
       }
-      localStorage.setItem(AUTH_STORAGE_KEY, "true");
-      router.push("/submittal-maker");
+      localStorage.setItem(AUTH_STORAGE_KEY, res.role);
+      router.push(res.role === "admin" ? "/admin" : "/submittal-maker");
       router.refresh();
     } finally {
       setIsSubmitting(false);

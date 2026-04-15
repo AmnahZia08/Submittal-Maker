@@ -1,10 +1,22 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { deleteFile, putFile } from "../lib/fileStore";
 
-const AUTH_STORAGE_KEY = "sm_authed_v1";
+const AUTH_STORAGE_KEY = "sm_auth_role_v1";
+const ATTACHMENTS_STORAGE_KEY = "sm_attachments_v1";
+
+type AttachmentRow = {
+  id: string;
+  name: string;
+  status: "attached" | "na";
+  storedFileName?: string;
+  storedFileType?: string;
+  storedFileSize?: number;
+  storedFileLastModified?: number;
+};
 
 function subscribe(callback: () => void) {
   window.addEventListener("storage", callback);
@@ -22,8 +34,58 @@ function getServerSnapshot() {
 export default function SubmittalMakerPage() {
   const router = useRouter();
   const authValue = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-  const authed = authValue === "true";
-  const isChecking = authValue === null;
+  const role = authValue;
+  const isChecking = role === null;
+  const authedUser = role === "user";
+
+  const [attachments, setAttachments] = useState<AttachmentRow[]>(() => {
+    try {
+      const raw = localStorage.getItem(ATTACHMENTS_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed: unknown = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+
+      return parsed.flatMap((row: unknown) => {
+        if (!row || typeof row !== "object") return [];
+        const r = row as Record<string, unknown>;
+        const id =
+          typeof r.id === "string" && r.id.trim().length > 0
+            ? r.id
+            : crypto.randomUUID();
+        const name = typeof r.name === "string" ? r.name : "";
+        const status: AttachmentRow["status"] = r.status === "na" ? "na" : "attached";
+
+        const storedFileName =
+          typeof r.storedFileName === "string" ? r.storedFileName : undefined;
+        const storedFileType =
+          typeof r.storedFileType === "string" ? r.storedFileType : undefined;
+        const storedFileSize =
+          typeof r.storedFileSize === "number" ? r.storedFileSize : undefined;
+        const storedFileLastModified =
+          typeof r.storedFileLastModified === "number"
+            ? r.storedFileLastModified
+            : undefined;
+
+        return [
+          {
+            id,
+            name,
+            status,
+            storedFileName,
+            storedFileType,
+            storedFileSize,
+            storedFileLastModified,
+          } satisfies AttachmentRow,
+        ];
+      });
+    } catch {
+      return [];
+    }
+  });
+  const [isAddingAttachment, setIsAddingAttachment] = useState(false);
+  const [newAttachmentName, setNewAttachmentName] = useState("");
+  const [newAttachmentAttached, setNewAttachmentAttached] = useState(true);
+  const [newAttachmentFile, setNewAttachmentFile] = useState<File | null>(null);
 
   const [form, setForm] = useState({
     project: "",
@@ -36,12 +98,22 @@ export default function SubmittalMakerPage() {
   });
 
   useEffect(() => {
-    if (!isChecking && !authed) {
+    if (!isChecking && !authedUser) {
       router.replace("/login");
     }
-  }, [authed, isChecking, router]);
+  }, [authedUser, isChecking, router]);
 
-  if (isChecking || !authed) {
+  useEffect(() => {
+    localStorage.setItem(ATTACHMENTS_STORAGE_KEY, JSON.stringify(attachments));
+  }, [attachments]);
+
+  const addFormCanSave = useMemo(() => {
+    if (!newAttachmentName.trim()) return false;
+    if (!newAttachmentAttached) return true;
+    return !!newAttachmentFile;
+  }, [newAttachmentAttached, newAttachmentFile, newAttachmentName]);
+
+  if (isChecking || !authedUser) {
     return (
       <div className="flex flex-1 items-center justify-center bg-zinc-50 px-6 py-16 dark:bg-black">
         <div className="text-sm text-zinc-600 dark:text-zinc-400">
@@ -55,6 +127,42 @@ export default function SubmittalMakerPage() {
     localStorage.removeItem(AUTH_STORAGE_KEY);
     router.replace("/login");
     router.refresh();
+  }
+
+  async function saveNewAttachment() {
+    const name = newAttachmentName.trim();
+    if (!name) return;
+
+    const id = crypto.randomUUID();
+    if (newAttachmentAttached) {
+      const file = newAttachmentFile;
+      if (!file) return;
+      await putFile(id, file);
+      setAttachments((prev) => [
+        ...prev,
+        {
+          id,
+          name,
+          status: "attached",
+          storedFileName: file.name,
+          storedFileType: file.type,
+          storedFileSize: file.size,
+          storedFileLastModified: file.lastModified,
+        },
+      ]);
+    } else {
+      setAttachments((prev) => [...prev, { id, name, status: "na" }]);
+    }
+
+    setIsAddingAttachment(false);
+    setNewAttachmentName("");
+    setNewAttachmentAttached(true);
+    setNewAttachmentFile(null);
+  }
+
+  async function removeAttachment(id: string) {
+    setAttachments((prev) => prev.filter((a) => a.id !== id));
+    await deleteFile(id);
   }
 
   return (
@@ -135,6 +243,178 @@ export default function SubmittalMakerPage() {
             />
           </div>
         </form>
+
+        <div className="mt-10">
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="text-base font-semibold tracking-tight">Attachments</h2>
+            <button
+              type="button"
+              onClick={() => setIsAddingAttachment((v) => !v)}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-black/10 text-lg leading-none hover:bg-black/[.04] dark:border-white/15 dark:hover:bg-white/10"
+              aria-label="Add attachment"
+              title="Add attachment"
+            >
+              +
+            </button>
+          </div>
+
+          {isAddingAttachment ? (
+            <AttachmentAddRow
+              name={newAttachmentName}
+              setName={setNewAttachmentName}
+              attached={newAttachmentAttached}
+              setAttached={(v) => {
+                setNewAttachmentAttached(v);
+                if (!v) setNewAttachmentFile(null);
+              }}
+              file={newAttachmentFile}
+              setFile={setNewAttachmentFile}
+              canSave={addFormCanSave}
+              onSave={saveNewAttachment}
+              onCancel={() => {
+                setIsAddingAttachment(false);
+                setNewAttachmentName("");
+                setNewAttachmentAttached(true);
+                setNewAttachmentFile(null);
+              }}
+            />
+          ) : null}
+
+          <div className="mt-4 space-y-2">
+            {attachments.length === 0 ? (
+              <div className="rounded-2xl border border-black/10 bg-zinc-50 p-4 text-sm text-zinc-600 dark:border-white/15 dark:bg-black/30 dark:text-zinc-300">
+                Click the <span className="font-semibold">+</span> to add files.
+              </div>
+            ) : (
+              attachments.map((row) => (
+                <div
+                  key={row.id}
+                  className="flex flex-col gap-2 rounded-2xl border border-black/10 bg-white p-4 dark:border-white/15 dark:bg-zinc-950 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-medium">{row.name}</div>
+                    <div className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
+                      {row.status === "na"
+                        ? "NA"
+                        : row.storedFileName
+                          ? `Attached: ${row.storedFileName}`
+                          : "Attached"}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeAttachment(row.id)}
+                    className="inline-flex h-9 items-center justify-center rounded-xl border border-black/10 px-3 text-xs font-medium hover:bg-black/[.04] dark:border-white/15 dark:hover:bg-white/10"
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AttachmentAddRow({
+  name,
+  setName,
+  attached,
+  setAttached,
+  file,
+  setFile,
+  canSave,
+  onSave,
+  onCancel,
+}: {
+  name: string;
+  setName: (v: string) => void;
+  attached: boolean;
+  setAttached: (v: boolean) => void;
+  file: File | null;
+  setFile: (f: File | null) => void;
+  canSave: boolean;
+  onSave: () => void;
+  onCancel: () => void;
+}) {
+  const fileInputId = useId();
+
+  return (
+    <div className="mt-4 rounded-2xl border border-black/10 bg-zinc-50 p-4 dark:border-white/15 dark:bg-black/30">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:items-end">
+        <div className="sm:col-span-2 space-y-1">
+          <label className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
+            File name
+          </label>
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="h-11 w-full rounded-xl border border-black/10 bg-transparent px-3 text-sm outline-none placeholder:text-zinc-400 focus:border-black/20 dark:border-white/15 dark:focus:border-white/30"
+            placeholder="e.g. Product data sheet"
+          />
+        </div>
+
+        <div className="flex items-center gap-2 rounded-xl border border-black/10 bg-white px-3 py-3 text-sm dark:border-white/15 dark:bg-zinc-950">
+          <input
+            id={`${fileInputId}-attached`}
+            type="checkbox"
+            checked={attached}
+            onChange={(e) => setAttached(e.target.checked)}
+            className="h-4 w-4"
+          />
+          <label
+            htmlFor={`${fileInputId}-attached`}
+            className="select-none text-sm text-zinc-800 dark:text-zinc-200"
+          >
+            Attached (unchecked = NA)
+          </label>
+        </div>
+
+        {attached ? (
+          <div className="sm:col-span-3">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <label
+                htmlFor={fileInputId}
+                className="inline-flex h-10 cursor-pointer items-center justify-center rounded-xl bg-black px-4 text-sm font-medium text-white dark:bg-white dark:text-black"
+              >
+                Select file
+              </label>
+              <input
+                id={fileInputId}
+                type="file"
+                className="hidden"
+                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              />
+              <div className="min-w-0 text-xs text-zinc-600 dark:text-zinc-400">
+                {file ? (
+                  <span className="truncate">{file.name}</span>
+                ) : (
+                  "No file selected"
+                )}
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-end">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="inline-flex h-10 items-center justify-center rounded-xl border border-black/10 px-4 text-sm font-medium hover:bg-black/[.04] dark:border-white/15 dark:hover:bg-white/10"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={!canSave}
+          onClick={onSave}
+          className="inline-flex h-10 items-center justify-center rounded-xl bg-black px-4 text-sm font-medium text-white transition-opacity disabled:opacity-40 dark:bg-white dark:text-black"
+        >
+          Add
+        </button>
       </div>
     </div>
   );
