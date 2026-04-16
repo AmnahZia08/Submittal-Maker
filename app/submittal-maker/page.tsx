@@ -4,19 +4,10 @@ import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { deleteFile, putFile } from "../lib/fileStore";
+import { generateSubmittalPdf, type AttachmentRow } from "../lib/pdf/generateSubmittalPdf";
 
 const AUTH_STORAGE_KEY = "sm_auth_role_v1";
 const ATTACHMENTS_STORAGE_KEY = "sm_attachments_v1";
-
-type AttachmentRow = {
-  id: string;
-  name: string;
-  status: "attached" | "na";
-  storedFileName?: string;
-  storedFileType?: string;
-  storedFileSize?: number;
-  storedFileLastModified?: number;
-};
 
 function subscribe(callback: () => void) {
   window.addEventListener("storage", callback);
@@ -86,6 +77,7 @@ export default function SubmittalMakerPage() {
   const [newAttachmentName, setNewAttachmentName] = useState("");
   const [newAttachmentAttached, setNewAttachmentAttached] = useState(true);
   const [newAttachmentFile, setNewAttachmentFile] = useState<File | null>(null);
+  const [isGenerating, setIsGenerating] = useState(false);
 
   const [form, setForm] = useState({
     project: "",
@@ -312,6 +304,42 @@ export default function SubmittalMakerPage() {
               ))
             )}
           </div>
+        </div>
+
+        <div className="mt-10 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
+          <button
+            type="button"
+            disabled={isGenerating}
+            onClick={async () => {
+              try {
+                setIsGenerating(true);
+                const bytes = await generateSubmittalPdf({ form, attachments });
+                const buf = (bytes.buffer as ArrayBuffer).slice(
+                  bytes.byteOffset,
+                  bytes.byteOffset + bytes.byteLength,
+                );
+                const blob = new Blob([buf], { type: "application/pdf" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                const safeProject = (form.project || "submittal")
+                  .trim()
+                  .replaceAll(/[^a-z0-9-_]+/gi, "-")
+                  .replaceAll(/-+/g, "-")
+                  .replaceAll(/(^-|-$)/g, "");
+                a.href = url;
+                a.download = `${safeProject || "submittal"}.pdf`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+              } finally {
+                setIsGenerating(false);
+              }
+            }}
+            className="inline-flex h-11 items-center justify-center rounded-xl bg-black px-5 text-sm font-medium text-white transition-opacity disabled:opacity-40 dark:bg-white dark:text-black"
+          >
+            {isGenerating ? "Generating PDF…" : "Generate PDF"}
+          </button>
         </div>
       </div>
     </div>
