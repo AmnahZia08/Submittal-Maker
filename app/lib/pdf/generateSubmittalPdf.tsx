@@ -61,6 +61,11 @@ async function ensurePdfFonts() {
         family: NOTO_SANS_FAMILY,
         src: `data:font/ttf;base64,${b64}`,
       });
+
+      Font.registerEmojiSource({
+        format: 'png',
+        url: 'https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/'
+      });
     })();
   }
 
@@ -270,13 +275,13 @@ function BaseSubmittalDoc({
                     {a.name || "—"}
                   </Text>
                   <Text style={[styles.indexCell, styles.indexMark]}>
-                    {yes ? "\u2713" : ""}
+                    {yes ? "✅" : ""}
                   </Text>
                   <Text style={[styles.indexCell, styles.indexMark]}>
-                    {no ? "\u2713" : ""}
+                    {no ? "✅" : ""}
                   </Text>
                   <Text style={[styles.indexCell, styles.indexMark]}>
-                    {na ? "\u2713" : ""}
+                    {na ? "✅" : ""}
                   </Text>
                   <Text style={[styles.indexCell, styles.indexRemarks]} />
                 </View>
