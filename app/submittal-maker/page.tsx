@@ -193,10 +193,6 @@ export default function SubmittalMakerPage() {
             <h1 className="text-2xl font-semibold tracking-tight">
               Submittal Maker
             </h1>
-            <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-              You’re logged in. This is the placeholder for the submittal maker
-              app.
-            </p>
           </div>
 
           <div className="flex gap-3">
@@ -237,7 +233,7 @@ export default function SubmittalMakerPage() {
                 className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3"
               >
                 <input
-                  aria-label="Field name"
+                  aria-label="Company name"
                   value={row.label}
                   onChange={(e) =>
                     setProjectDetails((prev) =>
@@ -246,11 +242,11 @@ export default function SubmittalMakerPage() {
                       ),
                     )
                   }
-                  placeholder="Label"
+                  placeholder="Company Name"
                   className="h-11 w-full flex-1 rounded-xl border border-black/10 bg-transparent px-3 text-sm outline-none placeholder:text-zinc-400 focus:border-black/20 dark:border-white/15 dark:focus:border-white/30 sm:min-w-0 sm:max-w-[40%]"
                 />
                 <input
-                  aria-label="Field value"
+                  aria-label="Company value"
                   value={row.value}
                   onChange={(e) =>
                     setProjectDetails((prev) =>
@@ -259,7 +255,7 @@ export default function SubmittalMakerPage() {
                       ),
                     )
                   }
-                  placeholder="Value"
+                  placeholder="Kangaroo Plastics"
                   className="h-11 w-full min-w-0 flex-1 rounded-xl border border-black/10 bg-transparent px-3 text-sm outline-none placeholder:text-zinc-400 focus:border-black/20 dark:border-white/15 dark:focus:border-white/30"
                 />
                 {projectDetails.length > 1 ? (
