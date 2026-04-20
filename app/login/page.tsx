@@ -5,23 +5,29 @@ import { useRouter } from "next/navigation";
 
 const AUTH_STORAGE_KEY = "sm_auth_role_v1";
 
-function fakeLoginApi(identifier: string, password: string) {
-  return new Promise<
-    { ok: true; role: "user" | "admin" } | { ok: false; message?: string }
-  >((resolve) => {
-    window.setTimeout(() => {
-      const trimmed = identifier.trim();
-      if (trimmed === "AmnahZia" && password === "sleepy") {
-        resolve({ ok: true, role: "user" });
-        return;
-      }
-      if (trimmed === "admin" && password === "admin") {
-        resolve({ ok: true, role: "admin" });
-        return;
-      }
-      resolve({ ok: false, message: "Invalid credentials." });
-    }, 500);
+async function loginApi(
+  identifier: string,
+  password: string,
+): Promise<{ ok: true; role: "user" | "admin" } | { ok: false; message?: string }> {
+  const res = await fetch("/api/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ identifier, password }),
   });
+
+  const data: unknown = await res.json().catch(() => null);
+  const obj = data && typeof data === "object" ? (data as Record<string, unknown>) : null;
+
+  if (!res.ok) {
+    const message = typeof obj?.message === "string" ? obj.message : "Login failed.";
+    return { ok: false, message };
+  }
+
+  if (obj?.ok === true && (obj.role === "user" || obj.role === "admin")) {
+    return { ok: true, role: obj.role };
+  }
+
+  return { ok: false, message: "Unexpected response." };
 }
 
 export default function LoginPage() {
@@ -40,7 +46,7 @@ export default function LoginPage() {
     setError(null);
     setIsSubmitting(true);
     try {
-      const res = await fakeLoginApi(identifier.trim(), password);
+      const res = await loginApi(identifier.trim(), password);
       if (!res.ok) {
         setError(res.message ?? "Login failed.");
         return;
@@ -76,7 +82,7 @@ export default function LoginPage() {
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
               className="h-11 w-full rounded-xl border border-black/10 bg-transparent px-3 text-sm outline-none ring-0 placeholder:text-zinc-400 focus:border-black/20 dark:border-white/15 dark:focus:border-white/30"
-              placeholder="AmnahZia"
+              placeholder="Username"
             />
           </div>
 
