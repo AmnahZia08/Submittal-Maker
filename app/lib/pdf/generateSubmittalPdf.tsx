@@ -13,14 +13,9 @@ import {
 import { PDFDocument } from "pdf-lib";
 import { getFile } from "../fileStore";
 
-type SubmittalForm = {
-  project: string;
-  employer: string;
-  contractor: string;
-  location: string;
-  manufacturer: string;
-  supplier: string;
-  scopeOfWork: string;
+export type ProjectDetailRow = {
+  label: string;
+  value: string;
 };
 
 export type AttachmentRow = {
@@ -194,24 +189,24 @@ function blobToDataUrl(blob: Blob): Promise<string> {
 
 function BaseSubmittalDoc({
   logoDataUrl,
-  form,
+  projectDetails,
   attachments,
   styles,
 }: {
   logoDataUrl: string | null;
-  form: SubmittalForm;
+  projectDetails: ProjectDetailRow[];
   attachments: AttachmentRow[];
   styles: ReturnType<typeof createPdfStyles>;
 }) {
-  const details: Array<[string, string]> = [
-    ["Project", form.project],
-    ["Employer", form.employer],
-    ["Contractor", form.contractor],
-    ["Location", form.location],
-    ["Manufacturer", form.manufacturer],
-    ["Supplier", form.supplier],
-    ["Scope of work", form.scopeOfWork],
-  ];
+  const details: Array<[string, string]> = (() => {
+    const rows = projectDetails
+      .map((r) => [r.label.trim(), r.value.trim()] as [string, string])
+      .filter(([k, v]) => k.length > 0 || v.length > 0);
+    if (rows.length === 0) {
+      return [["—", "No project details entered."]];
+    }
+    return rows.map(([k, v]) => [k || "—", v || "—"] as [string, string]);
+  })();
 
   return (
     <Document>
@@ -224,7 +219,7 @@ function BaseSubmittalDoc({
         <View style={styles.table}>
           {details.map(([k, v], idx) => (
             <View
-              key={k}
+              key={`${idx}-${k}`}
               style={idx === details.length - 1 ? { ...styles.row, borderBottomWidth: 0 } : styles.row}
             >
               <Text style={styles.cellKey}>{k}</Text>
@@ -305,10 +300,10 @@ function BaseSubmittalDoc({
 }
 
 export async function generateSubmittalPdf({
-  form,
+  projectDetails,
   attachments,
 }: {
-  form: SubmittalForm;
+  projectDetails: ProjectDetailRow[];
   attachments: AttachmentRow[];
 }): Promise<Uint8Array> {
   await ensurePdfFonts();
@@ -320,7 +315,7 @@ export async function generateSubmittalPdf({
   const baseBlob = await pdf(
     <BaseSubmittalDoc
       logoDataUrl={logoDataUrl}
-      form={form}
+      projectDetails={projectDetails}
       attachments={attachments}
       styles={pdfStyles}
     />,

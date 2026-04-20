@@ -4,10 +4,21 @@ import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { deleteFile, putFile } from "../lib/fileStore";
-import { generateSubmittalPdf, type AttachmentRow } from "../lib/pdf/generateSubmittalPdf";
+import {
+  generateSubmittalPdf,
+  type AttachmentRow,
+  type ProjectDetailRow,
+} from "../lib/pdf/generateSubmittalPdf";
 
 const AUTH_STORAGE_KEY = "sm_auth_role_v1";
 const ATTACHMENTS_STORAGE_KEY = "sm_attachments_v1";
+const PROJECT_DETAILS_STORAGE_KEY = "sm_project_details_v1";
+
+type ProjectDetailRowState = ProjectDetailRow & { id: string };
+
+function newDetailRow(): ProjectDetailRowState {
+  return { id: crypto.randomUUID(), label: "", value: "" };
+}
 
 function subscribe(callback: () => void) {
   window.addEventListener("storage", callback);
@@ -79,14 +90,27 @@ export default function SubmittalMakerPage() {
   const [newAttachmentFile, setNewAttachmentFile] = useState<File | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
 
-  const [form, setForm] = useState({
-    project: "",
-    employer: "",
-    contractor: "",
-    location: "",
-    manufacturer: "",
-    supplier: "",
-    scopeOfWork: "",
+  const [projectDetails, setProjectDetails] = useState<ProjectDetailRowState[]>(() => {
+    try {
+      const raw = localStorage.getItem(PROJECT_DETAILS_STORAGE_KEY);
+      if (!raw) return [newDetailRow()];
+      const parsed: unknown = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [newDetailRow()];
+
+      const rows = parsed.flatMap((row: unknown) => {
+        if (!row || typeof row !== "object") return [];
+        const r = row as Record<string, unknown>;
+        const id =
+          typeof r.id === "string" && r.id.trim().length > 0 ? r.id : crypto.randomUUID();
+        const label = typeof r.label === "string" ? r.label : "";
+        const value = typeof r.value === "string" ? r.value : "";
+        return [{ id, label, value } satisfies ProjectDetailRowState];
+      });
+
+      return rows.length > 0 ? rows : [newDetailRow()];
+    } catch {
+      return [newDetailRow()];
+    }
   });
 
   useEffect(() => {
@@ -98,6 +122,10 @@ export default function SubmittalMakerPage() {
   useEffect(() => {
     localStorage.setItem(ATTACHMENTS_STORAGE_KEY, JSON.stringify(attachments));
   }, [attachments]);
+
+  useEffect(() => {
+    localStorage.setItem(PROJECT_DETAILS_STORAGE_KEY, JSON.stringify(projectDetails));
+  }, [projectDetails]);
 
   const addFormCanSave = useMemo(() => {
     if (!newAttachmentName.trim()) return false;
@@ -188,53 +216,67 @@ export default function SubmittalMakerPage() {
           </div>
         </div>
 
-        <form className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field
-            label="Project"
-            value={form.project}
-            onChange={(v) => setForm((p) => ({ ...p, project: v }))}
-          />
-          <Field
-            label="Employer"
-            value={form.employer}
-            onChange={(v) => setForm((p) => ({ ...p, employer: v }))}
-          />
-          <Field
-            label="Contractor"
-            value={form.contractor}
-            onChange={(v) => setForm((p) => ({ ...p, contractor: v }))}
-          />
-          <Field
-            label="Location"
-            value={form.location}
-            onChange={(v) => setForm((p) => ({ ...p, location: v }))}
-          />
-          <Field
-            label="Manufacturer"
-            value={form.manufacturer}
-            onChange={(v) => setForm((p) => ({ ...p, manufacturer: v }))}
-          />
-          <Field
-            label="Supplier"
-            value={form.supplier}
-            onChange={(v) => setForm((p) => ({ ...p, supplier: v }))}
-          />
-
-          <div className="sm:col-span-2 space-y-1">
-            <label className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
-              Scope of work
-            </label>
-            <textarea
-              value={form.scopeOfWork}
-              onChange={(e) =>
-                setForm((p) => ({ ...p, scopeOfWork: e.target.value }))
-              }
-              rows={5}
-              className="w-full resize-y rounded-xl border border-black/10 bg-transparent px-3 py-2 text-sm outline-none placeholder:text-zinc-400 focus:border-black/20 dark:border-white/15 dark:focus:border-white/30"
-              placeholder="Describe the scope of work…"
-            />
+        <div className="mt-8">
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="text-base font-semibold tracking-tight">Project details</h2>
+            <button
+              type="button"
+              onClick={() => setProjectDetails((prev) => [...prev, newDetailRow()])}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-black/10 text-lg leading-none hover:bg-black/[.04] dark:border-white/15 dark:hover:bg-white/10"
+              aria-label="Add project detail row"
+              title="Add row"
+            >
+              +
+            </button>
           </div>
-        </form>
+
+          <div className="mt-4 space-y-3">
+            {projectDetails.map((row) => (
+              <div
+                key={row.id}
+                className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3"
+              >
+                <input
+                  aria-label="Field name"
+                  value={row.label}
+                  onChange={(e) =>
+                    setProjectDetails((prev) =>
+                      prev.map((r) =>
+                        r.id === row.id ? { ...r, label: e.target.value } : r,
+                      ),
+                    )
+                  }
+                  placeholder="Label"
+                  className="h-11 w-full flex-1 rounded-xl border border-black/10 bg-transparent px-3 text-sm outline-none placeholder:text-zinc-400 focus:border-black/20 dark:border-white/15 dark:focus:border-white/30 sm:min-w-0 sm:max-w-[40%]"
+                />
+                <input
+                  aria-label="Field value"
+                  value={row.value}
+                  onChange={(e) =>
+                    setProjectDetails((prev) =>
+                      prev.map((r) =>
+                        r.id === row.id ? { ...r, value: e.target.value } : r,
+                      ),
+                    )
+                  }
+                  placeholder="Value"
+                  className="h-11 w-full min-w-0 flex-1 rounded-xl border border-black/10 bg-transparent px-3 text-sm outline-none placeholder:text-zinc-400 focus:border-black/20 dark:border-white/15 dark:focus:border-white/30"
+                />
+                {projectDetails.length > 1 ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setProjectDetails((prev) => prev.filter((r) => r.id !== row.id))
+                    }
+                    className="inline-flex h-11 shrink-0 items-center justify-center rounded-xl border border-black/10 px-3 text-xs font-medium hover:bg-black/[.04] dark:border-white/15 dark:hover:bg-white/10 sm:h-11 sm:self-auto"
+                  >
+                    Remove
+                  </button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </div>
 
         <div className="mt-10">
           <div className="flex items-center justify-between gap-4">
@@ -313,7 +355,14 @@ export default function SubmittalMakerPage() {
             onClick={async () => {
               try {
                 setIsGenerating(true);
-                const bytes = await generateSubmittalPdf({ form, attachments });
+                const pdfRows: ProjectDetailRow[] = projectDetails.map(({ label, value }) => ({
+                  label,
+                  value,
+                }));
+                const bytes = await generateSubmittalPdf({
+                  projectDetails: pdfRows,
+                  attachments,
+                });
                 const buf = (bytes.buffer as ArrayBuffer).slice(
                   bytes.byteOffset,
                   bytes.byteOffset + bytes.byteLength,
@@ -321,8 +370,14 @@ export default function SubmittalMakerPage() {
                 const blob = new Blob([buf], { type: "application/pdf" });
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement("a");
-                const safeProject = (form.project || "submittal")
-                  .trim()
+                const projectLabelRow = pdfRows.find(
+                  (r) => r.label.trim().toLowerCase() === "project",
+                );
+                const nameSource =
+                  projectLabelRow?.value.trim() ||
+                  pdfRows.map((r) => r.value.trim()).find((v) => v.length > 0) ||
+                  "submittal";
+                const safeProject = nameSource
                   .replaceAll(/[^a-z0-9-_]+/gi, "-")
                   .replaceAll(/-+/g, "-")
                   .replaceAll(/(^-|-$)/g, "");
@@ -444,34 +499,6 @@ function AttachmentAddRow({
           Add
         </button>
       </div>
-    </div>
-  );
-}
-
-function Field({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  const id = label.toLowerCase().replaceAll(" ", "-");
-  return (
-    <div className="space-y-1">
-      <label
-        htmlFor={id}
-        className="text-sm font-medium text-zinc-800 dark:text-zinc-200"
-      >
-        {label}
-      </label>
-      <input
-        id={id}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="h-11 w-full rounded-xl border border-black/10 bg-transparent px-3 text-sm outline-none placeholder:text-zinc-400 focus:border-black/20 dark:border-white/15 dark:focus:border-white/30"
-      />
     </div>
   );
 }
