@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { PDFDocument } from "pdf-lib";
 import { deleteFile, putFile } from "../lib/fileStore";
 import {
   generateSubmittalPdf,
@@ -31,6 +32,42 @@ function getSnapshot() {
 
 function getServerSnapshot() {
   return null;
+}
+
+async function mergePdfFiles(files: File[]): Promise<Uint8Array> {
+  const out = await PDFDocument.create();
+  for (const file of files) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    const indices = Array.from({ length: src.getPageCount() }, (_, idx) => idx);
+    const pages = await out.copyPages(src, indices);
+    pages.forEach((p) => out.addPage(p));
+  }
+  return await out.save();
+}
+
+async function mergeSelectedFiles(files: FileList): Promise<File | null> {
+  const list = Array.from(files);
+  if (list.length === 0) return null;
+  if (list.length === 1) return list[0] ?? null;
+
+  const pdfs = list.filter((f) => f.type === "application/pdf");
+  if (pdfs.length !== list.length) {
+    // If non-PDFs slip through, keep behavior predictable by falling back to the first file.
+    return list[0] ?? null;
+  }
+
+  const mergedBytes = await mergePdfFiles(pdfs);
+  const mergedBuf = mergedBytes.buffer.slice(
+    mergedBytes.byteOffset,
+    mergedBytes.byteOffset + mergedBytes.byteLength,
+  ) as ArrayBuffer;
+  const baseName = pdfs[0]?.name?.replace(/\.pdf$/i, "") || "merged";
+  const mergedName = `${baseName}-merged-${pdfs.length}.pdf`;
+  return new File([mergedBuf], mergedName, {
+    type: "application/pdf",
+    lastModified: Date.now(),
+  });
 }
 
 export default function SubmittalMakerPage() {
@@ -419,6 +456,7 @@ function AttachmentAddRow({
   onCancel: () => void;
 }) {
   const fileInputId = useId();
+  const [isMerging, setIsMerging] = useState(false);
 
   return (
     <div className="mt-4 rounded-2xl border border-black/10 bg-zinc-50 p-4 dark:border-white/15 dark:bg-black/30">
@@ -464,10 +502,27 @@ function AttachmentAddRow({
                 id={fileInputId}
                 type="file"
                 className="hidden"
-                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                accept="application/pdf"
+                multiple
+                onChange={async (e) => {
+                  const files = e.target.files;
+                  if (!files || files.length === 0) {
+                    setFile(null);
+                    return;
+                  }
+                  try {
+                    if (files.length > 1) setIsMerging(true);
+                    const merged = await mergeSelectedFiles(files);
+                    setFile(merged);
+                  } finally {
+                    setIsMerging(false);
+                  }
+                }}
               />
               <div className="min-w-0 text-xs text-zinc-600 dark:text-zinc-400">
-                {file ? (
+                {isMerging ? (
+                  "Merging files…"
+                ) : file ? (
                   <span className="truncate">{file.name}</span>
                 ) : (
                   "No file selected"
