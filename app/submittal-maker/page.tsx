@@ -234,10 +234,10 @@ export default function SubmittalMakerPage() {
 
           <div className="flex gap-3">
             <Link
-              href="/"
+              href="/custom-submittal"
               className="inline-flex h-10 items-center justify-center rounded-xl border border-black/10 px-4 text-sm font-medium hover:bg-black/[.04] dark:border-white/15 dark:hover:bg-white/10"
             >
-              Home
+              Custom Template
             </Link>
             <button
               type="button"
